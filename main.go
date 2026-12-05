@@ -31,6 +31,67 @@ type Task struct {
 	DoneAt    *time.Time
 }
 
+func parseID(fields []string) (int, error) {
+	if len(fields) < 2 {
+		return 0, fmt.Errorf("Enter task id")
+	}
+	taskID, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return 0, fmt.Errorf("Invalid id")
+	}
+	return taskID, nil
+}
+
+func findIndex(tasks []Task, id int) (int, error) {
+	foundIndex := -1
+	for index := range tasks {
+		if id == tasks[index].ID {
+			foundIndex = index
+			break
+		}
+	}
+	if foundIndex == -1 {
+		return 0, ErrTaskNotFound
+	}
+	return foundIndex, nil
+}
+
+func addTask(tasks []Task, fields []string, id int) ([]Task, string, error) {
+	if len(fields) < 2 {
+		return tasks, "", fmt.Errorf("You need to enter a task name")
+	}
+	title := strings.Join(fields[1:], " ")
+
+	if utf8.RuneCountInString(title) > 200 {
+		return tasks, "", fmt.Errorf("Title is too long (maximum 200 symbols)")
+	}
+
+	task := Task{
+		ID:        id,
+		Title:     title,
+		Status:    StatusToDo,
+		CreatedAt: time.Now(),
+	}
+
+	tasks = append(tasks, task)
+
+	return tasks, task.Title, nil
+}
+
+func completeTask(tasks []Task, index int) Task {
+	if tasks[index].Status != StatusDone {
+		now := time.Now()
+		tasks[index].DoneAt = &now
+		tasks[index].Status = StatusDone
+	}
+	return tasks[index]
+}
+
+func deleteTask(tasks []Task, index int) ([]Task, string) {
+	title := tasks[index].Title
+	return slices.Delete(tasks, index, index+1), title
+}
+
 func main() {
 	scanner := bufio.NewScanner(os.Stdin)
 
@@ -52,7 +113,7 @@ func main() {
 		fields := strings.Fields(text)
 
 		if len(fields) == 0 {
-			break
+			continue
 		}
 
 		command := fields[0]
@@ -63,75 +124,53 @@ func main() {
 
 		switch command {
 		case "add":
-			if len(fields) < 2 {
-				fmt.Println("You need to enter a task name")
+			var (
+				title string
+				err   error
+			)
+			tasks, title, err = addTask(tasks, fields, id)
+
+			if err != nil {
+				fmt.Printf("Error: %s\n", err)
 				break
 			}
-			title := strings.Join(fields[1:], " ")
 
-			if utf8.RuneCountInString(title) > 200 {
-				fmt.Println("Title is too long (maximum 200 symbols)")
-				break
-			}
-
-			tasks = append(tasks, Task{
-				ID:        id,
-				Title:     title,
-				Status:    StatusToDo,
-				CreatedAt: time.Now(),
-			})
 			fmt.Printf("You added: %s (id=%d)\n", title, id)
 			id++
 		case "done":
-			if len(fields) < 2 {
-				fmt.Println("You need to enter a task id")
-				break
-			}
-			taskID, err := strconv.Atoi(fields[1])
+			taskID, err := parseID(fields)
 			if err != nil {
-				fmt.Println("Error: invalid id")
+				fmt.Printf("Error: %s\n", err)
 				break
 			}
-			var task Task
-			for i := range tasks {
-				if taskID == tasks[i].ID {
-					if tasks[i].Status != StatusDone {
-						now := time.Now()
-						tasks[i].DoneAt = &now
-						tasks[i].Status = StatusDone
-					}
-					task = tasks[i]
-					break
-				}
-			}
-			if task.ID == 0 {
-				fmt.Printf("Task with id=%d not found\n", taskID)
+			index, err := findIndex(tasks, taskID)
+			if err != nil {
+				fmt.Printf("Error: %s\n", err)
 				break
 			}
+
+			task := completeTask(tasks, index)
+
 			fmt.Printf("You done: %s\n", task.Title)
+
 		case "delete":
-			if len(fields) < 2 {
-				fmt.Println("You need to enter a task id")
-				break
-			}
-			taskID, err := strconv.Atoi(fields[1])
+			taskID, err := parseID(fields)
 			if err != nil {
-				fmt.Println("Error: invalid id")
+				fmt.Printf("Error: %s\n", err)
 				break
 			}
-			var task Task
-			for i := range tasks {
-				if taskID == tasks[i].ID {
-					task = tasks[i]
-					tasks = slices.Delete(tasks, i, i+1)
-					break
-				}
-			}
-			if task.ID == 0 {
-				fmt.Printf("Task with id=%d not found\n", taskID)
+
+			index, err := findIndex(tasks, taskID)
+			if err != nil {
+				fmt.Printf("Error: %s\n", err)
 				break
 			}
-			fmt.Printf("You deleted: %s\n", task.Title)
+
+			var title string
+
+			tasks, title = deleteTask(tasks, index)
+			fmt.Printf("You deleted: %s\n", title)
+
 		case "list":
 			if len(tasks) == 0 {
 				fmt.Println("Tasks list is empty")
