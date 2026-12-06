@@ -2,75 +2,27 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
-)
 
-var (
-	ErrTaskNotFound = errors.New("task not found")
-)
-
-type Status string
-
-const (
-	StatusToDo Status = "todo"
-	StatusDone Status = "done"
+	"task-manager/internal/cli"
+	"task-manager/internal/storage"
+	"task-manager/internal/task"
 )
 
 const (
 	tasksPath string = "tasks.json"
 )
 
-type Task struct {
-	ID        int        `json:"id"`
-	Title     string     `json:"title"`
-	Status    Status     `json:"status"`
-	CreatedAt time.Time  `json:"created_at"`
-	DoneAt    *time.Time `json:"done_at"`
-}
-
-type storeData struct {
-	NextID int    `json:"next_id"`
-	Tasks  []Task `json:"tasks"`
-}
-
-func parseID(fields []string) (int, error) {
-	if len(fields) < 2 {
-		return 0, errors.New("enter task id")
-	}
-	taskID, err := strconv.Atoi(fields[1])
-	if err != nil {
-		return 0, errors.New("invalid id")
-	}
-	return taskID, nil
-}
-
-func findIndex(tasks []Task, id int) (int, error) {
-	foundIndex := -1
-	for index := range tasks {
-		if id == tasks[index].ID {
-			foundIndex = index
-			break
-		}
-	}
-	if foundIndex == -1 {
-		return 0, ErrTaskNotFound
-	}
-	return foundIndex, nil
-}
-
-func addTask(tasks []Task, title string, id int) ([]Task, Task, error) {
-	task := Task{
+func addTask(tasks []task.Task, title string, id int) ([]task.Task, task.Task, error) {
+	task := task.Task{
 		ID:        id,
 		Title:     title,
-		Status:    StatusToDo,
+		Status:    task.StatusToDo,
 		CreatedAt: time.Now(),
 	}
 
@@ -79,66 +31,24 @@ func addTask(tasks []Task, title string, id int) ([]Task, Task, error) {
 	return tasks, task, nil
 }
 
-func completeTask(tasks []Task, index int) Task {
-	if tasks[index].Status != StatusDone {
+func completeTask(tasks []task.Task, index int) task.Task {
+	if tasks[index].Status != task.StatusDone {
 		now := time.Now()
 		tasks[index].DoneAt = &now
-		tasks[index].Status = StatusDone
+		tasks[index].Status = task.StatusDone
 	}
 	return tasks[index]
 }
 
-func deleteTask(tasks []Task, index int) ([]Task, string) {
+func deleteTask(tasks []task.Task, index int) ([]task.Task, string) {
 	title := tasks[index].Title
 	return slices.Delete(tasks, index, index+1), title
-}
-
-func loadTasks(path string) ([]Task, int, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return []Task{}, 1, nil
-	}
-	if err != nil {
-		return nil, 0, fmt.Errorf("read %s: %w", path, err)
-	}
-
-	storedData := &storeData{
-		NextID: 1,
-	}
-
-	err = json.Unmarshal(data, storedData)
-	if err != nil {
-		return []Task{}, 1, err
-	}
-	if storedData.NextID < 1 {
-		storedData.NextID = 1
-	}
-	return storedData.Tasks, storedData.NextID, nil
-}
-
-func saveTasks(path string, tasks []Task, nextID int) error {
-	data := storeData{
-		NextID: nextID,
-		Tasks:  tasks,
-	}
-	jsonData, err := json.MarshalIndent(data, "", " ")
-	if err != nil {
-		return err
-	}
-	tempPath := path + ".tmp"
-	err = os.WriteFile(tempPath, jsonData, 0644)
-	if err != nil {
-		return err
-	}
-
-	os.Rename(tempPath, path)
-	return nil
 }
 
 func main() {
 	scanner := bufio.NewScanner(os.Stdin)
 
-	tasks, id, err := loadTasks(tasksPath)
+	tasks, id, err := storage.LoadTasks(tasksPath)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -172,7 +82,7 @@ func main() {
 		case "add":
 			var (
 				err  error
-				task Task
+				task task.Task
 			)
 
 			if len(fields) < 2 {
@@ -193,7 +103,7 @@ func main() {
 				break
 			}
 
-			err = saveTasks(tasksPath, tasks, id+1)
+			err = storage.SaveTasks(tasksPath, tasks, id+1)
 
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
@@ -203,12 +113,12 @@ func main() {
 			fmt.Printf("You added: %s (id=%d)\n", task.Title, id)
 			id++
 		case "done":
-			taskID, err := parseID(fields)
+			taskID, err := cli.ParseID(fields)
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
 				break
 			}
-			index, err := findIndex(tasks, taskID)
+			index, err := storage.FindIndex(tasks, taskID)
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
 				break
@@ -216,7 +126,7 @@ func main() {
 
 			task := completeTask(tasks, index)
 
-			err = saveTasks(tasksPath, tasks, id)
+			err = storage.SaveTasks(tasksPath, tasks, id)
 
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
@@ -226,13 +136,13 @@ func main() {
 			fmt.Printf("You done: %s\n", task.Title)
 
 		case "delete":
-			taskID, err := parseID(fields)
+			taskID, err := cli.ParseID(fields)
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
 				break
 			}
 
-			index, err := findIndex(tasks, taskID)
+			index, err := storage.FindIndex(tasks, taskID)
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
 				break
@@ -242,7 +152,7 @@ func main() {
 
 			tasks, title = deleteTask(tasks, index)
 
-			err = saveTasks(tasksPath, tasks, id)
+			err = storage.SaveTasks(tasksPath, tasks, id)
 
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
