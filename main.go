@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,21 +24,30 @@ const (
 	StatusDone Status = "done"
 )
 
+const (
+	tasksPath string = "tasks.json"
+)
+
 type Task struct {
-	ID        int
-	Title     string
-	Status    Status
-	CreatedAt time.Time
-	DoneAt    *time.Time
+	ID        int        `json:"id"`
+	Title     string     `json:"title"`
+	Status    Status     `json:"status"`
+	CreatedAt time.Time  `json:"created_at"`
+	DoneAt    *time.Time `json:"done_at"`
+}
+
+type storeData struct {
+	NextID int    `json:"next_id"`
+	Tasks  []Task `json:"tasks"`
 }
 
 func parseID(fields []string) (int, error) {
 	if len(fields) < 2 {
-		return 0, fmt.Errorf("Enter task id")
+		return 0, errors.New("enter task id")
 	}
 	taskID, err := strconv.Atoi(fields[1])
 	if err != nil {
-		return 0, fmt.Errorf("Invalid id")
+		return 0, errors.New("invalid id")
 	}
 	return taskID, nil
 }
@@ -56,16 +66,7 @@ func findIndex(tasks []Task, id int) (int, error) {
 	return foundIndex, nil
 }
 
-func addTask(tasks []Task, fields []string, id int) ([]Task, string, error) {
-	if len(fields) < 2 {
-		return tasks, "", fmt.Errorf("You need to enter a task name")
-	}
-	title := strings.Join(fields[1:], " ")
-
-	if utf8.RuneCountInString(title) > 200 {
-		return tasks, "", fmt.Errorf("Title is too long (maximum 200 symbols)")
-	}
-
+func addTask(tasks []Task, title string, id int) ([]Task, Task, error) {
 	task := Task{
 		ID:        id,
 		Title:     title,
@@ -75,7 +76,7 @@ func addTask(tasks []Task, fields []string, id int) ([]Task, string, error) {
 
 	tasks = append(tasks, task)
 
-	return tasks, task.Title, nil
+	return tasks, task, nil
 }
 
 func completeTask(tasks []Task, index int) Task {
@@ -92,18 +93,63 @@ func deleteTask(tasks []Task, index int) ([]Task, string) {
 	return slices.Delete(tasks, index, index+1), title
 }
 
+func loadTasks(path string) ([]Task, int, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return []Task{}, 1, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	storedData := &storeData{
+		NextID: 1,
+	}
+
+	err = json.Unmarshal(data, storedData)
+	if err != nil {
+		return []Task{}, 1, err
+	}
+	if storedData.NextID < 1 {
+		storedData.NextID = 1
+	}
+	return storedData.Tasks, storedData.NextID, nil
+}
+
+func saveTasks(path string, tasks []Task, nextID int) error {
+	data := storeData{
+		NextID: nextID,
+		Tasks:  tasks,
+	}
+	jsonData, err := json.MarshalIndent(data, "", " ")
+	if err != nil {
+		return err
+	}
+	tempPath := path + ".tmp"
+	err = os.WriteFile(tempPath, jsonData, 0644)
+	if err != nil {
+		return err
+	}
+
+	os.Rename(tempPath, path)
+	return nil
+}
+
 func main() {
 	scanner := bufio.NewScanner(os.Stdin)
 
-	tasks := []Task{}
-	id := 1
+	tasks, id, err := loadTasks(tasksPath)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
 
 	for {
 		fmt.Print("Enter your command: ")
 
 		if !scanner.Scan() {
 			if err := scanner.Err(); err != nil {
-				fmt.Println("Input error")
+				fmt.Println("input error")
 			}
 			break
 		}
@@ -125,17 +171,36 @@ func main() {
 		switch command {
 		case "add":
 			var (
-				title string
-				err   error
+				err  error
+				task Task
 			)
-			tasks, title, err = addTask(tasks, fields, id)
+
+			if len(fields) < 2 {
+				fmt.Println("You need to enter a task name")
+				break
+			}
+
+			title := strings.Join(fields[1:], " ")
+
+			if utf8.RuneCountInString(title) > 200 {
+				fmt.Println("Title is too long (maximum 200 symbols)")
+				break
+			}
+
+			tasks, task, err = addTask(tasks, title, id)
+			if err != nil {
+				fmt.Printf("Error: %s\n", err)
+				break
+			}
+
+			err = saveTasks(tasksPath, tasks, id+1)
 
 			if err != nil {
 				fmt.Printf("Error: %s\n", err)
 				break
 			}
 
-			fmt.Printf("You added: %s (id=%d)\n", title, id)
+			fmt.Printf("You added: %s (id=%d)\n", task.Title, id)
 			id++
 		case "done":
 			taskID, err := parseID(fields)
@@ -150,6 +215,13 @@ func main() {
 			}
 
 			task := completeTask(tasks, index)
+
+			err = saveTasks(tasksPath, tasks, id)
+
+			if err != nil {
+				fmt.Printf("Error: %s\n", err)
+				break
+			}
 
 			fmt.Printf("You done: %s\n", task.Title)
 
@@ -169,6 +241,13 @@ func main() {
 			var title string
 
 			tasks, title = deleteTask(tasks, index)
+
+			err = saveTasks(tasksPath, tasks, id)
+
+			if err != nil {
+				fmt.Printf("Error: %s\n", err)
+				break
+			}
 			fmt.Printf("You deleted: %s\n", title)
 
 		case "list":
