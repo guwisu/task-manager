@@ -52,6 +52,8 @@ func SaveTasks(path string, tasks []task.Task, nextID int) error {
 		return err
 	}
 
-	os.Rename(tempPath, path)
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("rename %s: %w", tempPath, err)
+	}
 	return nil
 }
