@@ -36,7 +36,7 @@ func (m *Memory) List() ([]task.Task, error) {
 func (m *Memory) Update(t task.Task) error {
 	i, err := m.findIndex(t.ID)
 	if err != nil {
-		return task.ErrNotFound
+		return err
 	}
 	m.tasks[i] = t
 	return nil
@@ -45,7 +45,7 @@ func (m *Memory) Update(t task.Task) error {
 func (m *Memory) Delete(id int) error {
 	i, err := m.findIndex(id)
 	if err != nil {
-		return task.ErrNotFound
+		return err
 	}
 	m.tasks = slices.Delete(m.tasks, i, i+1)
 	return nil
