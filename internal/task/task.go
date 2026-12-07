@@ -6,9 +6,9 @@ import (
 )
 
 var (
-	ErrTaskNotFound = errors.New("task not found")
-	ErrEmptyTitle   = errors.New("title is empty")
-	ErrTitleTooLong = errors.New("title is too long")
+	ErrNotFound     = errors.New("task not found")
+	ErrEmptyTitle   = errors.New("title must not be empty")
+	ErrTitleTooLong = errors.New("title is too long (max 200 characters)")
 )
 
 const (
