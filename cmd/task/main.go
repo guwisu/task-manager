@@ -9,8 +9,15 @@ import (
 	"task-manager/internal/task"
 )
 
+const tasksPath = "tasks.json"
+
 func main() {
-	repo := storage.NewMemory()
+	repo, err := storage.NewJSONFile(tasksPath)
+	if err != nil {
+		fmt.Fprintln(os.Stdout, err)
+		os.Exit(1)
+	}
+
 	svc := task.NewService(repo)
 
 	if err := cli.Run(os.Stdin, os.Stdout, svc); err != nil {

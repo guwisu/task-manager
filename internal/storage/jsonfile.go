@@ -14,7 +14,68 @@ type storeData struct {
 	Tasks  []task.Task `json:"tasks"`
 }
 
-func LoadTasks(path string) ([]task.Task, int, error) {
+type JSONFile struct {
+	path string
+	mem  *Memory
+}
+
+func NewJSONFile(path string) (*JSONFile, error) {
+	tasks, nextID, err := loadTasks(path)
+	if err != nil {
+		return nil, err
+	}
+	return &JSONFile{
+		path: path,
+		mem:  &Memory{tasks: tasks, nextID: nextID},
+	}, nil
+}
+
+func (f *JSONFile) save() error {
+	return saveTasks(f.path, f.mem.tasks, f.mem.nextID)
+}
+
+func (f *JSONFile) Create(t task.Task) (task.Task, error) {
+	created, err := f.mem.Create(t)
+	if err != nil {
+		return task.Task{}, err
+	}
+	if err := f.save(); err != nil {
+		return task.Task{}, err
+	}
+	return created, nil
+}
+
+func (f *JSONFile) Update(t task.Task) error {
+	err := f.mem.Update(t)
+	if err != nil {
+		return err
+	}
+	if err := f.save(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (f *JSONFile) Delete(id int) error {
+	err := f.mem.Delete(id)
+	if err != nil {
+		return err
+	}
+	if err := f.save(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (f *JSONFile) Get(id int) (task.Task, error) {
+	return f.mem.Get(id)
+}
+
+func (f *JSONFile) List() ([]task.Task, error) {
+	return f.mem.List()
+}
+
+func loadTasks(path string) ([]task.Task, int, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return []task.Task{}, 1, nil
@@ -37,7 +98,7 @@ func LoadTasks(path string) ([]task.Task, int, error) {
 	return storedData.Tasks, storedData.NextID, nil
 }
 
-func SaveTasks(path string, tasks []task.Task, nextID int) error {
+func saveTasks(path string, tasks []task.Task, nextID int) error {
 	data := storeData{
 		NextID: nextID,
 		Tasks:  tasks,
@@ -57,3 +118,5 @@ func SaveTasks(path string, tasks []task.Task, nextID int) error {
 	}
 	return nil
 }
+
+var _ task.Repository = (*JSONFile)(nil)
